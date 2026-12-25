@@ -13,6 +13,25 @@
 .bslib-value-box {
   border-radius: 10px !important;
 }
+.bslib-value-box .value-box-area {
+  padding-top: 8px !important;
+  padding-bottom: 8px !important;
+}
+
+.bslib-value-box .value-box-title {
+  margin-bottom: 0;
+}
+
+.bslib-value-box .value-box-value {
+  font-size: 1.8rem !important;
+  margin-bottom: 0;
+}
+.bslib-value-box,
+.bslib-value-box .card-body,
+.bslib-value-box .value-box-grid,
+.bslib-value-box .value-box-area {
+  min-height: 0 !important;
+}
 
 /* "to" element of date range element (the separator) */
 .input-daterange .input-group-text {
@@ -58,42 +77,13 @@
       text-align: center !important;
 }
 
-.columns-container {
-  height: 80vh;
-  overflow: hidden;
+.year-slider .irs--shiny .irs-handle.from {
+  background: #f6f6f6 !important;
 }
 
-
-.top-left-container {
-  height: 88px;
-  border: none;
+.year-slider .irs--shiny .irs-handle.to {
+  background: #2780e3 !important;
 }
-
-.bottom-left-container {
-  height: 356px;
-  border: none;
-}
-
-.top-left-container .irs--shiny .irs-handle.from {
-    background-color: #f6f6f6 !important;
-    background: #f6f6f6 !important;
-}
-
-.top-left-container .irs--shiny .irs-handle.to {
-    background-color: #2780e3 !important;
-    background: #2780e3 !important;
-}
-
-.top-right-container {
-  height: 222px;
-  border: none;
-}
-
-.bottom-right-container {
-  height: 222px;
-  border: none;
-}
-
 
 /* search box for species table */
 .dataTables_filter {
@@ -177,4 +167,71 @@
         }
     }
 
+}
+
+#quarto-dashboard-header {
+  display: none;
+}
+
+.sidebar-links {
+  display: flex;
+  gap: 1rem;
+  font-size: 1.2rem;
+  padding: 0 0.5rem;
+}
+
+.card-header .nav-tabs {
+  flex-grow: 1;
+}
+/* move the < toggle down */
+.bslib-sidebar-layout > .collapse-toggle {
+  top: 4rem !important;
+}
+.sidebar-links a {
+  color: #999;
+}
+
+.card-header .nav-tabs .sidebar-links {
+  position: relative;
+  top: -3px; /* more negative = higher */
+}
+#plot_wrap {
+  position: relative;
+  height: calc(100vh - 110px);  /* space used by tabs and padding */
+  min-height: 300px;
+}
+
+#plot_wrap > div {
+  position: absolute;
+  inset: 0;
+}
+.bslib-grid:has(> .card.tabset) {
+  grid-template-rows: 70px minmax(0, 1fr) !important;  /* adjust 90px */
+}
+.bslib-grid:has(> .bslib-grid-item > .bslib-value-box) {
+  min-height: 0 !important;
+  height: 70px;
+  grid-template-rows: 70px !important;
+}
+.year-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-areas:
+    "slider tables"
+    "plot   tables";
+}
+.year-slider { grid-area: slider; padding: 0 16px; }
+.year-plot   { grid-area: plot; min-height: 0; }
+.year-tables {
+  grid-area: tables;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-height: 0;
+}
+.year-t1, .year-t2 {
+  flex: 1 1 0;
+  min-height: 0;
+  font-size: 0.75em;
 }

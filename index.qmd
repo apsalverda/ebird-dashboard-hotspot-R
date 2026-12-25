@@ -12,19 +12,6 @@ format:
     theme: 
       - cosmo
       - styles.css
-    nav-buttons:
-      - icon: envelope-at-fill
-        href: mailto:salverda@yahoo.com?subject=Your eBird dashboard
-        target: _blank
-      - icon: linkedin
-        href: https://www.linkedin.com/in/anne-pier-salverda-37ab7042/
-        target: _blank
-      - icon: mortarboard-fill
-        href: https://scholar.google.com/citations?user=dnlnAJQAAAAJ
-        target: _blank
-      - icon: github
-        href: https://github.com/apsalverda/ebird-dashboard-hotspot
-        target: _blank
     sidebar:
       style: "docked"
       background: "light"
@@ -407,6 +394,7 @@ output$import_filename = renderText({
 })
 
 output$species_count_plot = renderGirafe({
+  req(input$plot_size)
   is_ubuntu = function() {
     os_info = Sys.info()
     return(grepl("Ubuntu", os_info["version"], ignore.case = TRUE))
@@ -586,8 +574,10 @@ output$species_count_plot = renderGirafe({
   girafe(
     ggobj = plot,
     pointsize = 60,
-    width_svg = (0.98 * (input$pltChange$width - 300) / input$pltChange$dpi),
-    height_svg = (0.88 * (input$pltChange$height - 95 - 80) / input$pltChange$dpi)
+    width_svg  = input$plot_size$width / 96,   # CSS pixels to inches
+    height_svg = input$plot_size$height / 96
+    # width_svg = (0.98 * (input$pltChange$width - 300) / input$pltChange$dpi),
+    # height_svg = (0.88 * (input$pltChange$height - 95 - 80) / input$pltChange$dpi)
     # width_svg = (0.98 * (input$pltChange$width - 300) / input$pltChange$dpi),
     # height_svg = (0.75 * (input$pltChange$height - 100) / input$pltChange$dpi)
   ) %>%
@@ -657,6 +647,7 @@ output$data_preview = DT::renderDT({
     data_preview_table %>% 
     formattable() %>% 
     as.datatable(
+      fillContainer = TRUE,
       rownames = FALSE,
       options = list(
         processing = TRUE,
@@ -756,6 +747,7 @@ output$year1_table = DT::renderDT({
     formattable() %>% 
     as.datatable(
       rownames = FALSE,
+      fillContainer = TRUE,
       options = list(
         dom = "ft",
         scrollY = ((input$pltChange$height - 122) * .50) - 148,
@@ -783,6 +775,7 @@ output$year2_table = DT::renderDT({
     formattable() %>% 
     as.datatable(
       rownames = FALSE,
+      fillContainer = TRUE,
       options = list(
         dom = "ft",
         scrollY = ((input$pltChange$height - 122) * .50) - 148,
@@ -1114,6 +1107,29 @@ observeEvent(
 
 ## Sidebar {.sidebar width=225}
 
+```{=html}
+<div>
+<div class="sidebar-title">eBird User Dashboard</div>
+<div class="sidebar-links">
+<a href="mailto:salverda@yahoo.com?subject=Your%20eBird%20dashboard" aria-label="Email"><i class="bi bi-envelope-at-fill"></i></a>
+<a href="https://www.linkedin.com/in/anne-pier-salverda-37ab7042/" target="_blank" aria-label="LinkedIn"><i class="bi bi-linkedin"></i></a>
+<a href="https://scholar.google.com/citations?user=dnlnAJQAAAAJ" target="_blank" aria-label="Google Scholar"><i class="bi bi-mortarboard-fill"></i></a>
+<a href="https://github.com/apsalverda/ebird-dashboard-hotspot" target="_blank" aria-label="GitHub"><i class="bi bi-github"></i></a>
+</div>
+</div>
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+const tabs = document.querySelector(".card-header .nav-tabs");
+const links = document.querySelector(".sidebar-links");
+if (!tabs || !links) return;
+const li = document.createElement("li");
+li.className = "nav-item ms-auto align-self-center";
+li.appendChild(links);
+tabs.appendChild(li);
+});
+</script>
+```
+
 ```{r}
 #| title: "Filters"
 # for troubleshooting
@@ -1255,7 +1271,7 @@ selectInput(
 
 # Main {orientation="rows"}
 
-## Value boxes {height=10%}
+## Value boxes
 
 ```{r}
 #tags$body(tags$style(HTML('.bslib-value-box .value-box-title {font-size: 0.5rem;}')))
@@ -1366,110 +1382,66 @@ layout_column_wrap(
 #| title: "Checklists"
 # https://stackoverflow.com/questions/65267602/can-a-ggiraph-interactive-plot-be-the-size-of-the-window-in-r-shiny
 #p("Click on a data point to open the checklist in eBird")
-tags$body(tags$div(id="ppitest", style="width:1in;visible:hidden;padding:0px"))
-tags$script('$(document).on("shiny:connected", function(e) {
-                                    var w = window.innerWidth;
-                                    var h = window.innerHeight;
-                                    var d =  document.getElementById("ppitest").offsetWidth;
-                                    var obj = {width: w, height: h, dpi: d};
-                                    Shiny.onInputChange("pltChange", obj);
-                                });
-                                $(window).resize(function(e) {
-                                    var w = $(this).width();
-                                    var h = $(this).height();
-                                    var d =  document.getElementById("ppitest").offsetWidth;
-                                    var obj = {width: w, height: h, dpi: d};
-                                    Shiny.onInputChange("pltChange", obj);
-                                });
-                            ')
 tags$script(HTML("
-$(document).on('shown.bs.tab', 'a[data-toggle=\"tab\"]', function (e) {
-    var w = $(window).width();
-    var h = $(window).height();
-    var d = document.getElementById(\"ppitest\").offsetWidth;
-    var obj = {width: w, height: h, dpi: d};
-    Shiny.onInputChange(\"pltChange\", obj);
+$(document).on('shiny:connected', function() {
+  const el = document.getElementById('plot_wrap');
+  let timer;
+  new ResizeObserver(() => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      const w = el.offsetWidth, h = el.offsetHeight;
+      if (w > 0 && h > 0)   // skip while the tab is hidden
+        Shiny.setInputValue('plot_size', {width: w, height: h});
+    }, 400);                // ms of quiet before redrawing
+  }).observe(el);
 });
 "))
-girafeOutput("species_count_plot")
+
+tags$div(
+  id = "plot_wrap",
+  tags$div(girafeOutput("species_count_plot", width = "100%", height = "100%"))
+)
 ```
 
 ### Species
 
 ```{r}
-div(
-  DT::DTOutput("data_preview"),
-  style = "font-size: 80%"
+bslib::as_fill_carrier(
+  div(
+    DT::DTOutput("data_preview", height = "100%"),
+    style = "font-size: 80%"
+  )
 )
 ```
 
 
 ### Year list
 
-:::: {.columns-container border-style="none"}
-:::: {.columns border-style="none"} 
-::: {.column width="100%"}
-::: {.top-left-container border-style="none"}
-
 ```{r}
-# NOTE: size of each container on the Year List tab is defined in styles.css
-div(
-  style = "display: inline-block; padding-top: 0px; margin-top: 0px; margin-left: 16px; margin-right: 16px; font-size: 15px; margin-bottom: 300px;",
-  sliderInput(
-    "year_list_slider",
-    "",
-    min = min(years()),
-    max = max(years()),
-    value =  c(
-      ifelse(length(years()) > 1, years()[length(years()) - 1], max(years())),
-      #      min(years()), 
-      max(years())
+bslib::as_fill_item(
+  div(
+    class = "year-grid",
+    div(
+      class = "year-slider",
+      sliderInput(
+        "year_list_slider", NULL,
+        min = min(years()), max = max(years()),
+        value = c(
+          if (length(years()) > 1) years()[length(years()) - 1] else max(years()),
+          max(years())
+        ),
+        ticks = FALSE, step = 1, sep = "", width = "100%"
+      )
     ),
-    ticks = FALSE,
-    step = 1,
-    sep = "",
-    width = "100%"
+    div(class = "year-plot", plotOutput("year_plot1", height = "100%")),
+    div(
+      class = "year-tables",
+      div(class = "year-t1", DT::DTOutput("year1_table", height = "100%")),
+      div(class = "year-t2", DT::DTOutput("year2_table", height = "100%"))
+    )
   )
 )
 ```
-
-:::
-::: {.bottom-left-container}
-
-```{r}
-div(
-  style = "margin: 0px; padding: 0px;border-style: none",
-  plotOutput("year_plot1")
-)
-```
-
-:::
-:::
-
-::: {.column width="100%"}
-::: {.top-right-container}
-
-```{r}
-div(
-  style = "font-size: .75em;",
-  DT::DTOutput("year1_table")
-)
-```
-
-:::
-::: {.bottom-right-container}
-
-```{r}
-div(
-  style = "font-size: .75em;",
-  DT::DTOutput("year2_table")
-)
-```
-
-:::
-:::
-::::
-::::
 
 ### Observations
 
