@@ -4,6 +4,8 @@ This dashboard, written in Quarto/R/Shiny, allows a user to upload and explore t
 
 **Recent updates**
 
+12/25/27: Improve performance of Checklist graph; improve sizing of tables and graphs; remove redundant nabber
+
 05/01/26: Added state/province filter
 
 09/10/25: Added observation type filter; added median checklist count for each season to Checklists visualization
