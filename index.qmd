@@ -125,6 +125,13 @@ source("helper-functions.R", local = TRUE)
 ```
 
 ```{r}
+#| context: server-start
+# library(tidyverse)
+# source("helper-functions.R", local = TRUE)
+default_dat = read_ebird_data()
+```
+
+```{r}
 #| context: server
 
 react_delay = 1
@@ -140,17 +147,12 @@ n_checklists = reactiveVal()
 n_species = reactiveVal()
 testje = reactiveVal(0)
 import_counter = reactiveVal(0)
-hotspot_latitude = reactiveVal(0)
-hotspot_longitude = reactiveVal(0)
-hotspot_name = reactiveVal("")
 years = reactiveVal(list(NULL))
 session_id <- reactive({session$token})
 filters  <- reactiveValues(country = "All", state = "All", location = "All")
 previous <- reactiveValues(country = "All", state = "All", location = "All")
 
-ebird_dat = reactiveVal({
-  read_ebird_data()
-})
+ebird_dat = reactiveVal(default_dat)
 
 imported_dat = reactive({
   req(input$upload)
@@ -181,7 +183,11 @@ observe({
 observeEvent(input$upload, {
   # triggered in response to the user uploading a file
   import_counter(import_counter() + 1)
-  imported_dat = read_ebird_data(input$upload$datapath)
+  imported_dat = tryCatch(read_ebird_data(input$upload$datapath), error = function(e) NULL)
+  if (is.null(imported_dat) || nrow(imported_dat) == 0) {
+    showNotification("Couldn't read that file as eBird data.", type = "error")
+    return()
+  }
   ebird_dat(imported_dat)
   years(as.numeric(as.character(sort(unique(imported_dat$year)))))
   earliest_date(min(imported_dat$date))
@@ -301,39 +307,32 @@ selected_dat = reactive({
     choices = sort_locations(my_selected_dat_for_sorting, isolate(input$hotspot_sorting)),
     selected = isolate(input$hotspot)
   )
-  # earliest_year(min(as.numeric(as.character(my_selected_dat$year))))
+  if (nrow(my_selected_dat) == 0) {
+    showNotification("No data for these filters.", id = "no_data",
+                     duration = NULL, type = "warning")
+  } else {
+    removeNotification("no_data")
+  }
+  validate(need(nrow(my_selected_dat) > 0, "No data for these filters."))  # earliest_year(min(as.numeric(as.character(my_selected_dat$year))))
   # latest_year(max(as.numeric(as.character(my_selected_dat$year))))
   if (!identical(min(as.numeric(as.character(my_selected_dat$year))), isolate(earliest_year()))) earliest_year(min(as.numeric(as.character(my_selected_dat$year))))
   if (!identical(max(as.numeric(as.character(my_selected_dat$year))), isolate(latest_year()))) latest_year(max(as.numeric(as.character(my_selected_dat$year))))
-  top_lat_lng =
-    my_selected_dat %>%
-    distinct(location, latitude, longitude)
-  # hotspot_latitude(top_lat_lng$latitude)
-  # hotspot_longitude(top_lat_lng$longitude)
-  # hotspot_name(top_lat_lng$location)
-  if (!identical(top_lat_lng$latitude,  isolate(hotspot_latitude()))) hotspot_latitude(top_lat_lng$latitude)
-  if (!identical(top_lat_lng$longitude, isolate(hotspot_longitude()))) hotspot_longitude(top_lat_lng$longitude)
-  if (!identical(top_lat_lng$location,  isolate(hotspot_name()))) hotspot_name(top_lat_lng$location)
   return(my_selected_dat)
 })
 
 total_species = reactive({
   selected_dat() %>% distinct(common_name) %>% nrow()
 })
-output$total_species_text = renderText({
-  total_species() %>% format(big.mark = ",")
-}
-)
+output$total_species_text =
+  renderText(box_value(format(total_species(), big.mark = ",")))
 
 total_checklists = reactive({
   selected_dat() %>% 
     distinct(submission_id) %>%
     nrow()
 })
-output$total_checklists_text = renderText({
-  total_checklists() %>% format(big.mark = ",")
-}
-)
+output$total_checklists_text =
+  renderText(box_value(format(total_checklists(), big.mark = ",")))
 
 max_checklist = reactive({
   selected_dat() %>% 
@@ -342,9 +341,7 @@ max_checklist = reactive({
     slice(1) %>% 
     pull(n)
 })
-output$max_checklist_text = renderText({
-  max_checklist()
-})
+output$max_checklist_text = renderText(box_value(max_checklist()))
 
 total_time = reactive({
   selected_dat() %>% 
@@ -354,18 +351,14 @@ total_time = reactive({
     pull(total_time_hours) %>% 
     round(1)
 })
-output$total_time_text = renderText({
-  total_time()
-}
-)
+output$total_time_text = renderText(box_value(total_time()))
 
 total_observations = reactive({
   selected_dat() %>%
     nrow()
 })
-output$total_observations_text = renderText({
-  total_observations() %>% format(big.mark = ",")
-})
+output$total_observations_text =
+  renderText(box_value(format(total_observations(), big.mark = ",")))
 
 output$imported_data_statistics = renderText({
   ifelse(
@@ -404,9 +397,11 @@ output$species_count_plot = renderGirafe({
   } else {
     dot_size = 1.5
   }
+  counts = 
+    selected_dat() %>%
+    count(submission_id, location, date, us_season)
   plot = 
-    selected_dat() %>% 
-    count(submission_id, location, date, us_season) %>% 
+    counts %>% 
     mutate(
       my_label = paste(
         n,
@@ -428,10 +423,18 @@ output$species_count_plot = renderGirafe({
         onclick = sprintf("window.open(\"https://ebird.org/checklist/%s\")", submission_id)
       )
     ) +
-    scale_x_date() +
+    scale_x_date(
+      breaks = function(x) {
+        jan1 = as.Date(paste0(year(x[1]):year(x[2]), "-01-01"))
+        jan1 = jan1[jan1 >= x[1] & jan1 <= x[2]]
+        if (length(jan1) == 0) mean(x) else jan1
+      },
+      date_labels = "%Y",
+      expand = expansion(add = c(3, 3)),
+    ) +
     scale_y_continuous(
-      #      expand = expansion(add = c(1, 1)),
       limits = c(0, NA),
+      expand = expansion(mult = c(0, .05)),
       breaks = ~unique(round(pretty(.)))
     ) +
     labs(
@@ -498,8 +501,7 @@ output$species_count_plot = renderGirafe({
   plot_min_x = as.Date(layer_scales(plot)$x$get_limits()[1])
   plot_max_x = as.Date(layer_scales(plot)$x$get_limits()[2])
   median_counts_by_season = 
-    selected_dat() %>% 
-    count(submission_id, location, date, us_season) %>% 
+    counts %>% 
     mutate(year = year(date)) %>%
     select(year, us_season, date, n) %>% 
     full_join(
@@ -658,7 +660,7 @@ output$data_preview = DT::renderDT({
           zeroRecords = "No matching species found",
           infoFiltered = "(Filtered from _MAX_ total species.)"
         ),
-        scrollY = ((input$pltChange$height - 122)) - 148,
+        #        scrollY = ((input$pltChange$height - 122)) - 148,
         pageLength = n_rows
       )
     )
@@ -707,7 +709,8 @@ output$data_observations = DT::renderDT({
           zeroRecords = "No matching observations found"
         ),
         dom = "rlipt",
-        scrollY = ((input$pltChange$height - 122)) - 148,
+        scrollY = "calc(100vh - 270px)",
+        #        scrollY = ((input$pltChange$height - 122)) - 148,
         lengthMenu = c(10, 50, 100, 500, 1000),
         pageLength = 1000,
         columnDefs = list(
@@ -737,7 +740,7 @@ output$year1_table = DT::renderDT({
     slice(1) %>% 
     ungroup() %>% 
     arrange(desc(date)) %>% 
-    mutate(date = substr(date, 6, length(date))) %>% 
+    mutate(date = format(date, "%m-%d")) %>% 
     select(common_name, date)
   n_species = paste0(input$year_list_slider[1], ": ", nrow(table_dat), " species")
   table_dat %>% 
@@ -750,7 +753,7 @@ output$year1_table = DT::renderDT({
       fillContainer = TRUE,
       options = list(
         dom = "ft",
-        scrollY = ((input$pltChange$height - 122) * .50) - 148,
+        #        scrollY = ((input$pltChange$height - 122) * .50) - 148,
         pageLength = 10000
       )
     )
@@ -765,7 +768,7 @@ output$year2_table = DT::renderDT({
     slice(1) %>% 
     ungroup() %>% 
     arrange(desc(date)) %>% 
-    mutate(date = substr(date, 6, length(date))) %>% 
+    mutate(date = format(date, "%m-%d")) %>% 
     select(common_name, date)
   n_species = paste0(input$year_list_slider[2], ": ", nrow(table_dat), " species")
   table_dat %>% 
@@ -778,7 +781,7 @@ output$year2_table = DT::renderDT({
       fillContainer = TRUE,
       options = list(
         dom = "ft",
-        scrollY = ((input$pltChange$height - 122) * .50) - 148,
+        #        scrollY = ((input$pltChange$height - 122) * .50) - 148,
         pageLength = 10000
       )
     )
@@ -803,42 +806,27 @@ output$year2_table = DT::renderDT({
 #     )
 # })
 
-# currently not used
-# output$hotspot_map = renderLeaflet({
-#   leaflet() %>%
-#     addTiles(
-#       urlTemplate = "https://mts1.google.com/vt/lyrs=s&hl=en&src=app&x={x}&y={y}&z={z}&s=G",
-#       attribution = "Google"
-#     ) %>%
-#     addMarkers(
-#       lng = hotspot_longitude(), 
-#       lat = hotspot_latitude(), 
-#       popup = hotspot_name()
-#       # lng = top_location_info$longitude, 
-#       # lat = top_location_info$latitude, 
-#       # popup = top_location_info$location
-#     )
-# }
-# )
-
 output$large_hotspot_map = renderLeaflet({
-  leaflet() %>%
+  locs = distinct(selected_dat(), location, latitude, longitude)
+  leaflet(locs) |>
     addTiles(
       urlTemplate = "https://mts1.google.com/vt/lyrs=s&hl=en&src=app&x={x}&y={y}&z={z}&s=G",
       attribution = "Google"
-    ) %>%
+    ) |>
     addMarkers(
-      lng = hotspot_longitude(), 
-      lat = hotspot_latitude(), 
-      popup = hotspot_name()
-      # lng = top_location_info$longitude, 
-      # lat = top_location_info$latitude, 
-      # popup = top_location_info$location
+      lng = ~longitude, 
+      lat = ~latitude, 
+      popup = ~location
     )
-}
-)
+})
 
 output$year_plot1 = renderPlot({
+  validate(
+    need(
+      all(input$year_list_slider %in% year(selected_dat()$date)),
+      "No data for one of these years with current filters."
+    )
+  )
   selected_dat() %>% 
     year_list_ecdf(
       year_from = input$year_list_slider[1], 
@@ -960,8 +948,8 @@ observe(
         updateSelectInput(
           session,
           "state",
-          choices = c("All", filtered_dat |> distinct(province_state) |> arrange(province_state) |> pull()),
-          select = "All"
+          choices = c("All", sort(unique(filtered_dat$state_province))),
+          selected = "All"
         )
         updateSelectInput(
           session,

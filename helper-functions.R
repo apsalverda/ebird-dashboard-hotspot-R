@@ -1,5 +1,7 @@
 # helper functions for ebird-dashbird-hotspot.qmd
 
+box_value = function(x) tryCatch(x, validation = function(e) "–")
+
 read_ebird_data = function(my_filename = "MyEBirdData.csv"){
   my_dat =
     read_csv(
@@ -57,7 +59,7 @@ read_ebird_data = function(my_filename = "MyEBirdData.csv"){
   return(my_dat)
 }
 
-ordinal_date_suffix = Vectorize(
+ordinal_date_suffix =
   function(date_str, year = TRUE, markdown_subscript = FALSE) {
     date_obj = as.Date(date_str, "%Y-%m-%d")
     day_suffix = c("st", "nd", "rd", rep("th", 17), "st", "nd", "rd", rep("th", 7), "st")
@@ -76,7 +78,6 @@ ordinal_date_suffix = Vectorize(
     )
     return(formatted_date)
   }
-)
 
 my_percent = function(proportion){
   percentage = proportion * 100
@@ -132,7 +133,7 @@ year_list_ecdf = function(my_data, year_from = 2025, year_to = 2025){
       group_by(year) %>%
       mutate(
         total = row_number(),
-        date = as.Date(str_replace(as.character(date), as.character(year_from), as.character(year_to)))
+        date = date %m+% lubridate::years(year_to - year(date))
       ) %>%
       ungroup() |>
       select(date, total, year)
@@ -202,50 +203,23 @@ year_list_ecdf = function(my_data, year_from = 2025, year_to = 2025){
 }
 
 my_rects = function(my_plot){
-  # generated vertical bands for seasons, for the Checklist plot
-  rect_colors = c("white", "lightgray")
-  alpha_level = .1
-  rect_tibble = tibble()
+  # vertical bands for seasons, for the Checklist plot
   ls = layer_scales(my_plot)
   min_x = as.Date(ls$x$get_limits()[1])
   max_x = as.Date(ls$x$get_limits()[2])
   min_y = ls$y$get_limits()[1]
   max_y = ls$y$get_limits()[2]
-  current_date = min_x
-  rect_start_date = min_x
-  rect_number = 1
-  while(current_date < max_x){
-    current_date = current_date + 1
-    if (month(current_date) %in% c(3, 6, 9, 12) & day(current_date) == 1){
-      rect_tibble =
-        bind_rows(
-          rect_tibble,
-          tibble(
-            xmin = rect_start_date,
-            xmax = current_date,
-            ymin = min_y,
-            ymax = max_y,
-            fill = rect_colors[1 + rect_number %% 2],
-            alpha = alpha_level
-          )
-        )
-      rect_start_date = current_date
-      rect_number = rect_number + 1
-    }
-  }
-  rect_tibble =
-    bind_rows(
-      rect_tibble,
-      tibble(
-        xmin = rect_start_date,
-        xmax = current_date,
-        ymin = min_y,
-        ymax = max_y,
-        fill = rect_colors[1 + rect_number %% 2],
-        alpha = alpha_level
-      )
-    )
-  return(rect_tibble)
+  years = year(min_x):year(max_x)
+  starts = as.Date(paste0(rep(years, each = 4), c("-03-01", "-06-01", "-09-01", "-12-01")))
+  breaks = c(min_x, starts[starts > min_x & starts < max_x], max_x)
+  tibble(
+    xmin = head(breaks, -1),
+    xmax = tail(breaks, -1),
+    ymin = min_y,
+    ymax = max_y,
+    fill = rep_len(c("lightgray", "white"), length(breaks) - 1),
+    alpha = .1
+  )
 }
 
 sort_locations = function(my_dat, sorting){
@@ -266,8 +240,8 @@ sort_locations = function(my_dat, sorting){
       pull()
     sorted_locations =
       c(
-      sorted_locations[!str_detect(sorted_locations, "^[0-9]")],
-      sorted_locations[str_detect(sorted_locations, "^[0-9]")]
+        sorted_locations[!str_detect(sorted_locations, "^[0-9]")],
+        sorted_locations[str_detect(sorted_locations, "^[0-9]")]
       )
   }
   return(c("All", sorted_locations))
