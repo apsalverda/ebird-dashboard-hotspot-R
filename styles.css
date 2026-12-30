@@ -235,3 +235,7 @@
   min-height: 0;
   font-size: 0.75em;
 }
+.leaflet-container img.leaflet-tile {
+  width: 256.5px !important;
+  height: 256.5px !important;
+}
