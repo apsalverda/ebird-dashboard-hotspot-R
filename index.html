@@ -81,6 +81,18 @@ ul.task-list li input[type="checkbox"] {
 </header>
 <div class="page-layout-custom quarto-dashboard-content bslib-gap-spacing html-fill-container bslib-page-fill quarto-dashboard-pages dashboard-sidebar-container" id="quarto-document-content" tabindex="-1" role="main">  
 
+<script>
+$(document).on('shiny:connected', function() {
+  Shiny.setInputValue('client_info', {
+    agent: navigator.userAgent,
+    referrer: document.referrer,
+    width: window.innerWidth,
+    height: window.innerHeight,
+    language: navigator.language,
+    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone
+  });
+});
+</script>
 <div class="bslib-sidebar-layout html-fill-item html-fill-container" data-bslib-sidebar-open="desktop" data-bslib-sidebar-init="true" style=" --bslib-sidebar-width: 225px" data-bslib-sidebar-border="false" data-bslib-sidebar-border-radius="false"><div class="main html-fill-container html-fill-item"><div class="sidebar-content html-fill-item html-fill-container">
 <div class="tab-content bslib-grid html-fill-item html-fill-container" style="display: grid; grid-template-columns: minmax(3em, 1fr);
 grid-auto-rows: minmax(0, 1fr);">
@@ -393,7 +405,7 @@ tabs.appendChild(li);
 <div style="display: none;">Slider</div>
 <div class="form-group shiny-input-container no-baseline">
 <label class="control-label" id="date_range_slider-label" for="date_range_slider"></label>
-<input class="js-range-slider" id="date_range_slider" data-skin="shiny" data-type="double" data-min="1790726400000" data-max="1798502400000" data-from="1795910400000" data-to="1798502400000" data-step="86400000" data-grid="false" data-grid-snap="false" data-prettify-separator="," data-prettify-enabled="true" data-keyboard="true" data-drag-interval="true" data-data-type="date" data-time-format="%b %Y">
+<input class="js-range-slider" id="date_range_slider" data-skin="shiny" data-type="double" data-min="1790899200000" data-max="1798675200000" data-from="1796083200000" data-to="1798675200000" data-step="86400000" data-grid="false" data-grid-snap="false" data-prettify-separator="," data-prettify-enabled="true" data-keyboard="true" data-drag-interval="true" data-data-type="date" data-time-format="%b %Y">
 </div>
 </div>
 </div>
@@ -545,35 +557,7 @@ all_states = NULL
 
 options(shiny.maxRequestSize = 15 * 1024 ^ 2) # accept uploads upto 15 MB
 
-# check if event logging is possible
-folder = "/var/log/ebird-dashboard-hotspot-R"
-file = file.path(folder, "sessions.log")
-log_events = TRUE
-tryCatch(
-  if (!dir.exists(folder)) dir.create(folder, recursive = TRUE),
-  warning = function(w) log_events <<- FALSE,
-  error = function(e) log_events <<- FALSE
-)
-tryCatch(
-  if (!file.exists(file)) file.create(file),
-  warning = function(w) log_events <<- FALSE,
-  error = function(e) log_events <<- FALSE
-)
-
-# check if temporarily saving data is possible
-folder = "/tmp/ebird-dashboard-hotspot-R"
-file = file.path(folder, paste0(sample(letters), collapse = ""))
-temp_store_data = TRUE
-tryCatch(
-  if (!dir.exists(folder)) dir.create(folder, recursive = TRUE),
-  warning = function(w) temp_store_data <<- FALSE,
-  error = function(e) temp_store_data <<- FALSE
-)
-tryCatch(
-  if (!file.exists(file)) file.create(file),
-  warning = function(w) temp_store_data <<- FALSE,
-  error = function(e) temp_store_data <<- FALSE
-)
+log_file = "/var/log/ebird-dashboard-hotspot-R/ebird-dashboard-events.csv"
 
 source("helper-functions.R", local = TRUE)
 </script>
@@ -603,6 +587,29 @@ session_id <- reactive({session$token})
 filters  <- reactiveValues(country = "All", state = "All", location = "All")
 previous <- reactiveValues(country = "All", state = "All", location = "All")
 
+log_event = function(event_name, error_message = NA) {
+  info = isolate(input$client_info)
+  value = function(x) if (length(x) == 0) NA else x
+  entry = data.frame(
+    time = format(Sys.time(), "%Y-%m-%d %H:%M:%S"),
+    event_name = event_name,
+    session_id = session$token,
+    browser_info = value(info$agent),
+    referrer = value(info$referrer),
+    window_width = value(info$width),
+    window_height = value(info$height),
+    language = value(info$language),
+    time_zone = value(info$timezone),
+    error_message = error_message
+  )
+  # a logging failure should never crash the app
+  try({
+    new_file = !file.exists(log_file) || file.size(log_file) == 0
+    write.table(entry, log_file, sep = ",", row.names = FALSE,
+                col.names = new_file, append = !new_file, qmethod = "double")
+  }, silent = TRUE)
+}
+
 ebird_dat = reactiveVal(default_dat)
 
 imported_dat = reactive({
@@ -610,32 +617,28 @@ imported_dat = reactive({
   imported_dat = read_ebird_data(input$upload$datapath)
 })
 
-observe({
-  log_entry = paste(
-    Sys.time(),
-    "app_startup",
-    "Session ID:", 
-    session$token, 
-    "Browser info:", 
-    session$request$HTTP_USER_AGENT,
-    "Referer: ",
-    session$request$HTTP_REFERER,
-    "IP: ",
-    session$request$HTTP_X_REAL_IP
-  )
-  if (log_events){
-    write(
-      log_entry,
-      file = "/var/log/ebird-dashboard-hotspot-R/sessions.log",
-      append = TRUE)
-  }
-}) %>% bindEvent(session$token, once = TRUE)
+observeEvent(input$client_info, {
+  log_event("app_startup")
+}, once = TRUE)
+
+session$onSessionEnded(function() {
+  log_event("session_end")
+})
 
 observeEvent(input$upload, {
   # triggered in response to the user uploading a file
   import_counter(import_counter() + 1)
-  imported_dat = tryCatch(read_ebird_data(input$upload$datapath), error = function(e) NULL)
+  error_text = NA
+  imported_dat = tryCatch(
+    read_ebird_data(input$upload$datapath),
+    error = function(e) {
+      error_text <<- gsub("[\r\n]+", " ", conditionMessage(e))
+      NULL
+    }
+  )
   if (is.null(imported_dat) || nrow(imported_dat) == 0) {
+    if (is.na(error_text)) error_text = "File contains no rows"
+    log_event("import_failed", error_text)
     showNotification("Couldn't read that file as eBird data.", type = "error")
     return()
   }
@@ -679,24 +682,7 @@ observeEvent(input$upload, {
     imported_dat %>% 
       distinct(common_name) %>%
       nrow())
-  log_entry = paste(
-    Sys.time(),
-    "import_data",
-    "Session ID:", 
-    session$token, 
-    "IP:", 
-    session$request$REMOTE_ADDR)
-  if (log_events){
-    write(
-      log_entry,
-      file = "/var/log/ebird-dashboard-hotspot-R/sessions.log",
-      append = TRUE
-    )
-  }
-  if (temp_store_data){
-    filename = paste0("/tmp/", session$token, ".rds")
-    write_rds(imported_dat, filename, compress = "gz")
-  }
+  log_event("import_data")
 })
 
 selected_dat = reactive({
