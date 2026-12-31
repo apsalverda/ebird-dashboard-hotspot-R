@@ -1,0 +1,3 @@
+To render the index.html file for the dashboard after a pull, run:
+
+bash deploy.sh
